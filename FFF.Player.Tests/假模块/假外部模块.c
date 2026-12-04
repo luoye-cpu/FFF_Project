@@ -1,4 +1,4 @@
-/*
+﻿/*
  * 测试用最小外部模块。只验证宿主侧装载/描述符/能力表/所有权行为，不实现任何
  * 色彩或音频算法。分支由环境变量 FFF_TEST_MODULE_BRANCH 选择：
  *   1 = legacy v3 8 B 空信封
@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define BRANCH_ENV "FFF_TEST_MODULE_BRANCH"
 
@@ -97,6 +98,29 @@ typedef struct {
     char detailText[64];
 } ProcessorStatus;
 
+/* 扩展设置面：核心项 40 B（宿主可传 56 B 扩展尾）/ 表 48 B，与宿主 VB 镜像对齐。 */
+typedef struct {
+    uint32_t size;
+    uint32_t version;
+    const char* id;
+    const char* title;
+    const char* description;
+    uint32_t kind;
+    uint32_t defaultValue;
+} SettingItem;
+
+typedef struct {
+    uint32_t size;
+    uint32_t version;
+    void* context;
+    void* count;
+    void* getItem;
+    void* getValue;
+    void* setValue;
+} SettingsTable;
+
+static uint32_t settings_value;
+
 static int cached_branch = -1;
 
 static int read_branch(void)
@@ -119,6 +143,42 @@ static void dummy_reset(void* context) { (void)context; }
 static void dummy_release(void* context) { (void)context; }
 static void dummy_start(void* context) { (void)context; }
 static void dummy_stop(void* context) { (void)context; }
+
+static uint32_t settings_count(void* context) { (void)context; return 1u; }
+
+static int settings_item(void* context, uint32_t index, SettingItem* out)
+{
+    (void)context;
+    if (!out || out->size < (uint32_t)sizeof(SettingItem)) return 3;
+    if (index != 0) return 2;
+    memset(out, 0, sizeof(*out));
+    out->size = (uint32_t)sizeof(SettingItem);
+    out->version = 1;
+    out->id = "test.force";
+    out->title = "测试开关";
+    out->description = "测试用注入开关，打开后模块应收到 1。";
+    out->kind = 0;
+    out->defaultValue = 0;
+    return 0;
+}
+
+static int settings_get(void* context, const char* id, uint32_t* out)
+{
+    (void)context;
+    if (!id || !out) return 2;
+    if (strcmp(id, "test.force") != 0) return 2;
+    *out = settings_value;
+    return 0;
+}
+
+static int settings_set(void* context, const char* id, uint32_t value)
+{
+    (void)context;
+    if (!id) return 2;
+    if (strcmp(id, "test.force") != 0) return 2;
+    settings_value = value ? 1u : 0u;
+    return 0;
+}
 
 static void* processor_session;
 
@@ -182,6 +242,7 @@ static ProcessorApi processor_api;
 static AudioRenderTable render_table;
 static AudioPassthroughTable passthrough_table;
 static InjectionTable injection_table;
+static SettingsTable settings_table;
 
 static void fill_render(AudioRenderTable* table)
 {
@@ -236,7 +297,7 @@ static void fill_descriptor(Descriptor* descriptor)
     descriptor->version = 1;
     descriptor->id = (void*)id;
     descriptor->displayName = (void*)name;
-    descriptor->capabilities = (b == 8) ? (8u | 2u) : ((b == 9) ? (8u | 1u) : 8u);
+    descriptor->capabilities = (b == 8) ? (8u | 2u | 64u) : ((b == 9) ? (8u | 1u | 64u) : (8u | 64u));
     descriptor->requirements = 0;
     descriptor->flags = 0;
 }
@@ -270,6 +331,19 @@ static int get_capability(void* context, uint32_t capability, uint32_t version, 
         processor_api.stop = (void*)processor_stop;
         processor_api.getStatus = (void*)processor_status;
         *table = &processor_api;
+        return 0;
+    }
+    if (capability == 7) {
+        /* 与真模块同语义：锁定（分支 9 未解锁）时拒绝交出表。 */
+        if (branch() == 9 && !auth_ready) return 1;
+        settings_table.size = (uint32_t)sizeof(SettingsTable);
+        settings_table.version = 1;
+        settings_table.context = (void*)0x53;
+        settings_table.count = (void*)settings_count;
+        settings_table.getItem = (void*)settings_item;
+        settings_table.getValue = (void*)settings_get;
+        settings_table.setValue = (void*)settings_set;
+        *table = &settings_table;
         return 0;
     }
     if (capability == 2 && branch() == 8) {
@@ -336,7 +410,8 @@ __declspec(dllexport) int __cdecl FFF_GetAudioPassthroughApi(uint32_t version, v
 __declspec(dllexport) int __cdecl FFF_GetInjectionApi(uint32_t version, void* table)
 {
     (void)version;
-    if (branch() == 6) return 1;
+    /* 4 = 仅直通、5 = 仅渲染、6 = 仅色彩表：都不提供注入表。 */
+    if (branch() == 4 || branch() == 5 || branch() == 6) return 1;
     InjectionTable* out = (InjectionTable*)table;
     if (!out) return 1;
     out->size = (uint32_t)sizeof(InjectionTable);

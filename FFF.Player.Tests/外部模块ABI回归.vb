@@ -1,4 +1,4 @@
-Imports System
+﻿Imports System
 Imports System.Collections.Generic
 Imports System.Diagnostics
 Imports System.Runtime.InteropServices
@@ -54,6 +54,21 @@ Friend Module 外部模块ABI回归
         检查整数("audioPass.pack offset", CInt(Marshal.OffsetOf(Of 音频直通能力表)(NameOf(音频直通能力表.打包))), 24)
         检查整数("audioPass.reset offset", CInt(Marshal.OffsetOf(Of 音频直通能力表)(NameOf(音频直通能力表.复位))), 32)
         检查整数("audioPass.free offset", CInt(Marshal.OffsetOf(Of 音频直通能力表)(NameOf(音频直通能力表.释放))), 40)
+        ' 扩展设置面（2026-11-29）：核心 40 B + 16 B 可选扩展尾 / 表 48 B，
+        ' 字段顺序与 C 侧 FffHubSettingItem / FffHubSettingsApi 一致。
+        检查整数("setting item 56 B", Marshal.SizeOf(Of 外部设置项原生)(), 56)
+        检查整数("setting item.id offset", CInt(Marshal.OffsetOf(Of 外部设置项原生)(NameOf(外部设置项原生.标识))), 8)
+        检查整数("setting item.title offset", CInt(Marshal.OffsetOf(Of 外部设置项原生)(NameOf(外部设置项原生.标题))), 16)
+        检查整数("setting item.description offset", CInt(Marshal.OffsetOf(Of 外部设置项原生)(NameOf(外部设置项原生.说明))), 24)
+        检查整数("setting item.kind offset", CInt(Marshal.OffsetOf(Of 外部设置项原生)(NameOf(外部设置项原生.类型))), 32)
+        检查整数("setting item.default offset", CInt(Marshal.OffsetOf(Of 外部设置项原生)(NameOf(外部设置项原生.默认值))), 36)
+        检查整数("setting item.options offset", CInt(Marshal.OffsetOf(Of 外部设置项原生)(NameOf(外部设置项原生.选项列表))), 40)
+        检查整数("setting item.flags offset", CInt(Marshal.OffsetOf(Of 外部设置项原生)(NameOf(外部设置项原生.标志))), 48)
+        检查整数("settings api 48 B", Marshal.SizeOf(Of 扩展设置能力表)(), 48)
+        检查整数("settings api.count offset", CInt(Marshal.OffsetOf(Of 扩展设置能力表)(NameOf(扩展设置能力表.项目数))), 16)
+        检查整数("settings api.getItem offset", CInt(Marshal.OffsetOf(Of 扩展设置能力表)(NameOf(扩展设置能力表.取项目))), 24)
+        检查整数("settings api.getValue offset", CInt(Marshal.OffsetOf(Of 扩展设置能力表)(NameOf(扩展设置能力表.取值))), 32)
+        检查整数("settings api.setValue offset", CInt(Marshal.OffsetOf(Of 扩展设置能力表)(NameOf(扩展设置能力表.设值))), 40)
         检查整数("aux.frame offset", CInt(Marshal.OffsetOf(Of 原生辅层合成)(NameOf(原生辅层合成.帧序号))), 8)
         检查整数("aux.enabled offset", CInt(Marshal.OffsetOf(Of 原生辅层合成)(NameOf(原生辅层合成.是否启用))), 16)
         检查整数("aux.max offset", CInt(Marshal.OffsetOf(Of 原生辅层合成)(NameOf(原生辅层合成.最大值))), 28)
@@ -231,12 +246,12 @@ Friend Module 外部模块ABI回归
 
     Private Function 假模块目录() As String
         Dim 目录 = IO.Path.Combine(IO.Path.GetTempPath(), "FFF3FP-FakeModule")
-        Dim 模块 = IO.Path.Combine(目录, "FFF.HDRdp.Test.dll")
+        Dim 模块 = IO.Path.Combine(目录, "FFF.AuxLayer.Test.dll")
         If IO.File.Exists(模块) Then Return 目录
         Return Nothing
     End Function
 
-    Private Sub 设假模块环境(分支 As Integer, Optional 文件名 As String = "FFF.HDRdp.Test.dll")
+    Private Sub 设假模块环境(分支 As Integer, Optional 文件名 As String = "FFF.AuxLayer.Test.dll")
         原分支 = Environment.GetEnvironmentVariable("FFF_TEST_MODULE_BRANCH")
         原文件名 = Environment.GetEnvironmentVariable(外部模块接口.模块文件名环境变量)
         Environment.SetEnvironmentVariable("FFF_TEST_MODULE_BRANCH", 分支.ToString())
@@ -249,7 +264,7 @@ Friend Module 外部模块ABI回归
     End Sub
 
     Private Function 装载假模块(分支 As Integer, ByRef 原因 As String,
-                                Optional 文件名 As String = "FFF.HDRdp.Test.dll") As 外部模块实例
+                                Optional 文件名 As String = "FFF.AuxLayer.Test.dll") As 外部模块实例
         设假模块环境(分支, 文件名)
         Try
             Return 外部模块接口.尝试装载(原因, 假模块目录())
@@ -286,12 +301,50 @@ Friend Module 外部模块ABI回归
             End If
         End Using
 
+        ' 扩展设置：描述符位 6 -> 能力 7 -> 宿主只按模块给的字符串渲染。
+        原因 = Nothing
+        Using 件 = 装载假模块(8, 原因)
+            检查布尔("扩展设置：模块装载", 件 IsNot Nothing, True)
+            If 件 IsNot Nothing Then
+                检查布尔("扩展设置：descriptor 声明位",
+                    (件.描述符.能力 And CUInt(外部模块能力位.扩展设置)) <> 0UI, True)
+                Dim 项列表 = 件.读取扩展设置(原因)
+                检查整数("扩展设置：项目数", 项列表.Count, 1)
+                If 项列表.Count = 1 Then
+                    检查文本("扩展设置：标识", 项列表(0).标识, "test.force")
+                    检查文本("扩展设置：标题", 项列表(0).标题, "测试开关")
+                    检查布尔("扩展设置：初始值", 项列表(0).值, False)
+                End If
+                检查布尔("扩展设置：打开", 件.设置扩展开关("test.force", True, 原因), True)
+                Dim 已开 = 件.读取扩展设置(原因)
+                检查布尔("扩展设置：读回", 已开.Count = 1 AndAlso 已开(0).值, True)
+                检查布尔("扩展设置：未知项拒绝", 件.设置扩展开关("nope", True, 原因), False)
+                件.设置扩展开关("test.force", False, 原因)
+            End If
+        End Using
+
+        ' 旧分支 1–6：只导出 legacy 符号（FFF_GetColorTransformApi / AudioRender /
+        ' AudioPassthrough / Injection）。宿主中性门面只认 FFF3FP_ExternalModuleGetApi，
+        ' 从不绑定这些旧导出名，因此这些分支必须被**明确拒绝**：中性入口直接返回 1，
+        ' 尝试装载 返回 Nothing 并给出"拒绝 ABI"原因；这里不存在"接受后降级"路径。
+        ' 逐分支：装载（内部调用一次中性入口）→ 断言拒绝与原因 → Using 释放（空实例无资源）。
+        For 旧分支号 = 1 To 6
+            原因 = Nothing
+            Using 旧件 = 装载假模块(旧分支号, 原因)
+                检查布尔($"旧分支 {旧分支号}：被中性入口拒绝", 旧件 Is Nothing, True)
+                检查布尔($"旧分支 {旧分支号}：给出拒绝原因",
+                    Not String.IsNullOrWhiteSpace(原因), True)
+                检查布尔($"旧分支 {旧分支号}：拒绝路径为 ABI 拒收",
+                    原因 IsNot Nothing AndAlso
+                    原因.Contains("拒绝 ABI", StringComparison.Ordinal), True)
+            End Using
+        Next
         Dim 旧目录 = Environment.GetEnvironmentVariable(外部模块接口.模块目录环境变量)
         Dim 旧文件 = Environment.GetEnvironmentVariable(外部模块接口.模块文件名环境变量)
         Dim 旧分支 = Environment.GetEnvironmentVariable("FFF_TEST_MODULE_BRANCH")
         Try
             Environment.SetEnvironmentVariable(外部模块接口.模块目录环境变量, 目录)
-            Environment.SetEnvironmentVariable(外部模块接口.模块文件名环境变量, "FFF.HDRdp.Test.dll")
+            Environment.SetEnvironmentVariable(外部模块接口.模块文件名环境变量, "FFF.AuxLayer.Test.dll")
             Environment.SetEnvironmentVariable("FFF_TEST_MODULE_BRANCH", "9")
             原因 = Nothing
             检查文本("未落盘解锁：初始锁定", 外部模块接口.探测(原因).ToString(), 外部模块接口.模块在场形态.已锁定.ToString())
@@ -364,7 +417,7 @@ Friend Module 外部模块ABI回归
         Dim 原目录 = Environment.GetEnvironmentVariable(外部模块接口.模块目录环境变量)
         Dim 原名 = Environment.GetEnvironmentVariable(外部模块接口.模块文件名环境变量)
         Dim 原值 = Environment.GetEnvironmentVariable("FFF_TEST_MODULE_BRANCH")
-        IO.File.Copy(IO.Path.Combine(假目录, "FFF.HDRdp.Test.dll"), 目标)
+        IO.File.Copy(IO.Path.Combine(假目录, "FFF.AuxLayer.Test.dll"), 目标)
         Try
             Environment.SetEnvironmentVariable("FFF_TEST_MODULE_BRANCH", "7")
             Environment.SetEnvironmentVariable(外部模块接口.模块目录环境变量, Nothing)
