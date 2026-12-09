@@ -2,7 +2,7 @@
 
 适用范围：`FFF.Player`（3FP）、`FFF.Native.dll`、随包运行库与 AI 字幕扩展包。
 本文件是**事实与分发边界清单**，不是法律意见；许可条款以各组件原文为准。
-最后核对：2026-11-23。
+最后核对：2026-12-09。
 
 文件位置：仓库内 `LICENSE.txt` 位于根目录，`NOTICE`、`LICENSING.md`、`THIRD-PARTY-NOTICES.md`、`ASSETS.md` 位于 `licenses/`。散装发布包会把后四者复制到包根，并保留 `licenses/` 子树；下文对这些文件的引用在仓库与发布包两种布局中均按同名文件解析。
 
@@ -87,6 +87,13 @@ LibRaw 以 DLL 形式独立分发，用户可用同版本或兼容构建替换�
 - 上游 `LICENSE.txt` 为 **GPL-3.0-only**，README 说明公开产品使用需取得许可。
 - 项目权利人已确认**已取得上游商业授权**，覆盖 `FFF.Player`、`FFF.Recorder`、`LakeUI.Notifications` 与当前分发方式；授权凭证由权利人另行归档，不随公开仓库发布。记录见 `licenses/LakeUI-COMMERCIAL-AUTHORIZATION-NOTICE.md`。
 - 许可原文：`licenses/LakeUI-GPL-3.0.txt`（由发布脚本从 `third_party/LakeUI/LICENSE.txt` 收集）；商业授权记录用于说明实际分发依据，不替代授权合同。
+
+## 4.1 NVIDIA 驱动级视频扩展
+
+3FP 的 RTX VSR / TrueHDR 路径只通过公开的 D3D11/D3D12 COM 接口调用驱动私有流扩展，
+不包含或链接 NVIDIA SDK、NVAPI、NGX、NVENC/NVDEC 代码，也不复制公开播放器项目的源码。
+GUID、结构布局与调用参数是互操作所需的接口事实；商标仅作描述性使用。
+完整边界见 `licenses/NVIDIA-EXTENSIONS-NOTICE.md`。
 
 ## 5. NuGet 直接引用与传递依赖
 
